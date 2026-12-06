@@ -3,6 +3,7 @@ import pandas as pd
 import psycopg2 # sqlite3
 import os
 import subprocess
+import sys
 
 #db_path = os.path.join(os.path.dirname(__file__), '..', 'google_api', 'expenses.db')
 
@@ -30,11 +31,19 @@ df['month'] = df['date_start'].dt.month
 years = sorted(df['year'].unique(), reverse=True)
 selected_year = st.sidebar.selectbox('Year', years)
 
+# st.rerun() discards anything drawn in the current run, so show the message on the next one
+if st.session_state.pop('sync_ok', False):
+    st.sidebar.success('Sync complete')
+
 if st.sidebar.button('Sync'):
-    script = os.path.join(os.path.dirname(__file__), '..', 'google_api', 'expenses.py')
-    result = subprocess.run(['python', script], capture_output=True, text=True)
+    google_api_dir = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'google_api')
+    script = os.path.join(google_api_dir, 'expenses.py')
+    # use google_api's own venv (has the Google client libs); 'python' isn't on PATH under systemd
+    venv_python = os.path.join(google_api_dir, '.venv', 'Scripts' if os.name == 'nt' else 'bin', 'python')
+    python = venv_python if os.path.exists(venv_python) or os.path.exists(venv_python + '.exe') else sys.executable
+    result = subprocess.run([python, script], capture_output=True, text=True)
     if result.returncode == 0:
-        st.sidebar.success('Sync complete')
+        st.session_state['sync_ok'] = True
         st.rerun()
     else:
         st.sidebar.error(result.stderr or 'Sync failed')
