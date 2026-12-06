@@ -4,6 +4,9 @@
 # https://console.cloud.google.com/apis/credentials?project=agouliel-calendar
 # open the above link, click CREATE CREDENTIALS, choose OAuth, and download JSON
 # put this JSON into .venv/cred.json (to not get committed) and delete .venv/token.json
+
+# 6/12/2026: this google app has been published, so the token does not expire
+
 # pip install google-api-python-client google-auth-httplib2 google-auth-oauthlib
 
 from __future__ import print_function

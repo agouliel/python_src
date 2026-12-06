@@ -1,0 +1,13 @@
+[Unit]
+Description=Sync Google Calendar expenses to Postgres
+After=network-online.target docker.service
+Wants=network-online.target
+Requires=docker.service
+
+[Service]
+Type=oneshot
+User=agou
+WorkingDirectory=/Users/Shared/src/python_src/google_api
+EnvironmentFile=/Users/Shared/src/python_src/google_api/.expenses.env
+Environment=TZ=Europe/Athens
+ExecStart=/Users/Shared/src/python_src/google_api/.venv/bin/python expenses.py
