@@ -1,0 +1,12 @@
+2026-12-06
+
+expenses.py
+- Sync window is now reconciled: rows with date_start inside the fetched window are deleted before inserting, so events deleted from Google Calendar disappear from the database (Postgres and SQLite).
+- Default window is rolling (today - 35 days to tomorrow) instead of month start to tomorrow. Optional args: start end (YYYY-MM-DD, end exclusive).
+- timeMin/timeMax now use local midnight with UTC offset, matching the local dates stored in date_start (previously UTC midnight could drop first-day events).
+- All-day events no longer raise KeyError (falls back to start.date).
+- SQLite is now optional: used only when PGHOST is not set; Postgres is used otherwise.
+
+gcal.py
+- token.json and cred.json paths are resolved relative to the script directory, not the current working directory (works from cron).
+- Unattended runs (no TTY) with missing/expired/revoked credentials now exit with a clear error instead of blocking on browser login. Interactive runs still open the login flow.

@@ -8,17 +8,21 @@
 
 from __future__ import print_function
 import os.path
+import sys
 from googleapiclient.discovery import build
 from google_auth_oauthlib.flow import InstalledAppFlow
 from google.auth.transport.requests import Request
+from google.auth.exceptions import RefreshError
 from google.oauth2.credentials import Credentials
 
 # If modifying these scopes, delete the file token.json.
 SCOPES = ['https://www.googleapis.com/auth/calendar.readonly']
 
-token_file = '.venv/token.json'
-cred_file = '.venv/cred.json'
+base_dir = os.path.dirname(os.path.abspath(__file__))
+token_file = os.path.join(base_dir, '.venv', 'token.json')
+cred_file = os.path.join(base_dir, '.venv', 'cred.json')
 creds = None
+refresh_error = None
 
 # The file token.json stores the user's access and refresh tokens, and is
 # created automatically when the authorization flow completes for the first time.
@@ -28,8 +32,17 @@ if os.path.exists(token_file):
 # If there are no (valid) credentials available, let the user log in.
 if not creds or not creds.valid:
   if creds and creds.expired and creds.refresh_token:
-    creds.refresh(Request())
-  else:
+    try:
+      creds.refresh(Request())
+    except RefreshError as e:
+      creds = None
+      refresh_error = e
+
+  if not creds:
+    # Interactive login needs a browser; fail fast when unattended (cron, VPS)
+    if not sys.stdin.isatty():
+      sys.exit(f'Google credentials missing or expired ({refresh_error or "no token"}). '
+               f'Re-authorize on a machine with a browser and copy {token_file} here.')
     flow = InstalledAppFlow.from_client_secrets_file(cred_file, SCOPES)
     creds = flow.run_local_server(port=0)
 

@@ -8,29 +8,19 @@ from collections import defaultdict
 # timeMax and timeMin must be an RFC3339 timestamp with mandatory time zone offset,
 # for example, 2011-06-03T10:00:00-07:00, 2011-06-03T10:00:00Z.
 
-time_suffix = 'T00:00:00.000000Z'
+today = datetime.date.today()
 
-if len(sys.argv) > 1:
-      month_start = sys.argv[1] + time_suffix
-else:
-      month_start = datetime.datetime.today().date().replace(day=1).isoformat() + time_suffix
+# rolling window by default; end is exclusive (timeMax)
+start = sys.argv[1] if len(sys.argv) > 1 else (today - datetime.timedelta(days=35)).isoformat()
+end = sys.argv[2] if len(sys.argv) > 2 else (today + datetime.timedelta(days=1)).isoformat()
 
-if len(sys.argv) > 2:
-      month_end = sys.argv[2] + time_suffix
-else:
-      month_end = (datetime.datetime.today() + datetime.timedelta(days=1)).date().isoformat() + time_suffix
+# local-midnight bounds with offset, so they match the local dates stored in date_start
+def local_midnight(date_str):
+    return datetime.datetime.combine(datetime.date.fromisoformat(date_str), datetime.time.min).astimezone().isoformat()
 
-db_path = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'expenses.db')
-with sqlite3.connect(db_path) as conn:
-    conn.execute('''CREATE TABLE IF NOT EXISTS expenses (
-        id TEXT,
-        date_start TEXT,
-        hashtag TEXT,
-        summary TEXT,
-        amount REAL,
-        url TEXT,
-        PRIMARY KEY (id)
-    )''')
+month_start = local_midnight(start)
+month_end = local_midnight(end)
+
 
 events_result = gcal_service.events().list(calendarId='primary',
                                         timeMin=month_start,
@@ -74,7 +64,7 @@ for event in events:
 
             event_with_expense = (
                 event.get('id'),
-                event['start']['dateTime'][:10],
+                (event['start'].get('dateTime') or event['start']['date'])[:10],
                 hashtag[1:],
                 ' '.join(parts[1:-1]), # summary
                 amount,
@@ -87,10 +77,6 @@ for k in sorted_dict:
     print(k[1:]+'\t'+str(sorted_dict[k]))
 print('Total:', grand_total)
 
-with sqlite3.connect(db_path) as conn:
-    conn.executemany('INSERT OR REPLACE INTO expenses VALUES (?, ?, ?, ?, ?, ?)', events_with_expenses)
-    conn.commit()
-#print(f'Saved to {db_path}')
 
 pg_host = os.environ.get('PGHOST')
 if pg_host:
@@ -103,6 +89,7 @@ if pg_host:
     )
     with pg_conn:
         with pg_conn.cursor() as cur:
+            cur.execute('DELETE FROM tbl_expenses WHERE date_start >= %s AND date_start < %s', (start, end))
             cur.executemany(
                 '''
                 INSERT INTO tbl_expenses (id, date_start, hashtag, summary, amount, url) VALUES (%s, %s, %s, %s, %s, %s)
@@ -111,3 +98,18 @@ if pg_host:
                 ''',
                 events_with_expenses
             )
+else:
+    db_path = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'expenses.db')
+    with sqlite3.connect(db_path) as conn:
+        conn.execute('''CREATE TABLE IF NOT EXISTS expenses (
+            id TEXT,
+            date_start TEXT,
+            hashtag TEXT,
+            summary TEXT,
+            amount REAL,
+            url TEXT,
+            PRIMARY KEY (id)
+        )''')
+        conn.execute('DELETE FROM expenses WHERE date_start >= ? AND date_start < ?', (start, end))
+        conn.executemany('INSERT OR REPLACE INTO expenses VALUES (?, ?, ?, ?, ?, ?)', events_with_expenses)
+        conn.commit()
