@@ -7,6 +7,8 @@ import sys
 
 #db_path = os.path.join(os.path.dirname(__file__), '..', 'google_api', 'expenses.db')
 
+st.set_page_config(layout='wide')
+
 st.title('Expenses')
 
 pg_conn = psycopg2.connect(
@@ -65,8 +67,13 @@ pivot.index.name = None
 pivot = pivot.sort_index()
 pivot['Total'] = pivot.sum(axis=1)
 
+# Income is excluded from the totals and shown at the bottom
+is_income = pivot.index.str.lstrip('#').str.lower() == 'income'
+income_rows = pivot[is_income]
+pivot = pivot[~is_income]
+
 totals_row = pivot.sum(axis=0).rename('Total')
-pivot = pd.concat([pivot, totals_row.to_frame().T])
+pivot = pd.concat([pivot, totals_row.to_frame().T, income_rows])
 
 row_height = 35
 header_height = 38
@@ -74,7 +81,7 @@ height = header_height + row_height * len(pivot) + 3
 
 col_config = {col: st.column_config.NumberColumn(format="%.2f") for col in pivot.columns}
 
-col_table, col_detail = st.columns([3, 1])
+col_table, col_detail = st.columns([4, 1])
 
 with col_table:
     event = st.dataframe(
