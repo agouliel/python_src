@@ -1,0 +1,57 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><title>Claude Sessions</title>
+<style>h2,.t{color:#073642}
+:root{--bg:#fdf6e3;--card:#eee8d5;--fg:#586e75;--mut:#93a1a1;--ac:#268bd2;--bd:#d6cfb8}
+*{box-sizing:border-box}body{margin:0;font:14px system-ui;background:var(--bg);color:var(--fg)}
+header{position:sticky;top:0;background:var(--bg);padding:12px 16px;border-bottom:1px solid var(--bd);z-index:2}
+.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+input,select,button{background:var(--card);color:var(--fg);border:1px solid var(--bd);border-radius:6px;padding:6px 8px;font:inherit}
+#q{flex:1;min-width:240px}button{cursor:pointer}button:hover{border-color:var(--ac)}
+main{padding:16px;max-width:1100px;margin:auto}
+.card{background:var(--card);border:1px solid var(--bd);border-radius:8px;padding:10px 14px;margin-bottom:8px;cursor:pointer}
+.card:hover{border-color:var(--ac)}.t{font-weight:600}.m{color:var(--mut);font-size:12px;margin-top:4px}
+.sn{color:var(--mut);margin-top:6px;font-size:13px}mark{background:#b5890055;color:inherit}
+.msg{border-left:3px solid var(--bd);padding:6px 12px;margin:10px 0;white-space:pre-wrap;word-break:break-word}
+.msg.user{border-color:var(--ac);background:var(--card)}.role{font-size:11px;color:var(--mut);text-transform:uppercase}
+.msg.tool{color:var(--mut);font-family:ui-monospace,monospace;font-size:12px;max-height:160px;overflow:auto}
+a{color:var(--ac);cursor:pointer}
+</style></head><body>
+<header><div class="row">
+<input id="q" placeholder="Search all session content…">
+<select id="project"><option value="">All projects</option></select>
+<select id="branch"><option value="">All branches</option></select>
+<label><input type="checkbox" id="user_only"> My messages only</label>
+<button id="reset">Reset</button></div></header>
+<main id="main"></main>
+<script>
+const $=id=>document.getElementById(id),F=['q','project','branch','user_only'];
+const esc=s=>(s||'').replace(/[&<>]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;'}[c]));
+const hl=(s,q)=>{s=esc(s);if(!q)return s;const e=esc(q).replace(/[.*+?^${}()|[\]\\]/g,'\\$&');return s.replace(new RegExp(e,'gi'),m=>'<mark>'+m+'</mark>')};
+const fd=t=>t?new Date(t).toLocaleString():'';
+let facetsDone=false,timer;
+async function list(){
+  const p=new URLSearchParams();F.forEach(k=>{const v=k=='user_only'?($(k).checked?'1':''):$(k).value;v&&p.set(k,v)});
+  history.replaceState(null,'','?'+p);
+  const r=await (await fetch('/api/sessions?'+p)).json();
+  if(!facetsDone){facetsDone=true;for(const k of ['project','branch'])
+    r.facets[{project:'projects',branch:'branches',model:'models'}[k]].forEach(v=>$(k).add(new Option(v,v)));
+    const u=new URLSearchParams(location.search);F.forEach(k=>u.has(k)&&(k=='user_only'?$(k).checked=u.get(k)=='1':$(k).value=u.get(k)));
+    return list()}
+  const q=$('q').value.trim();
+  $('main').innerHTML=`<div class="m">${r.total} sessions${r.total>500?' (showing 500)':''}</div>`+r.sessions.map(s=>`
+  <div class="card" onclick="show('${s.id}')"><div class="t">${hl(s.title,q)}</div>
+  <div class="m">${esc(s.project)} · ${esc(s.branch)||'no branch'} · ${fd(s.end)} · ${s.user}u/${s.assistant}a msgs · ${s.tools} tools · ${(s.size/1024).toFixed(0)} KB · ${esc(s.models.join(', '))}</div>
+  ${s.snippet?`<div class="sn">${hl(s.snippet,q)} <span class="m">(${s.hits} matches)</span></div>`:''}</div>`).join('');
+}
+async function show(id){
+  const s=await (await fetch('/api/session/'+id)).json(),q=$('q').value.trim();
+  $('main').innerHTML=`<a onclick="list()">← back</a><h2>${esc(s.title)}</h2>
+  <div class="m">${esc(s.cwd)} · ${esc(s.branch)} · ${fd(s.start)} → ${fd(s.end)} · id ${s.id}<br>resume: <code>cd ${esc(s.cwd)} && claude --resume ${s.id}</code></div>`+
+  s.messages.filter(m=>!$('user_only').checked||m.human).map(m=>{const tool=m.text.startsWith('[tool ');
+  return `<div class="msg ${tool?'tool':m.role}"><div class="role">${m.role} · ${fd(m.ts)}</div>${hl(m.text.slice(0,20000),q)}</div>`}).join('');
+  scrollTo(0,0);const mk=document.querySelector('mark');mk&&mk.scrollIntoView({block:'center'});
+}
+F.forEach(k=>$(k).addEventListener(k=='q'?'input':'change',()=>{clearTimeout(timer);timer=setTimeout(list,250)}));
+$('reset').onclick=()=>{F.forEach(k=>k=='user_only'?$(k).checked=false:$(k).value='');list()};
+list();
+</script></body></html>
