@@ -119,7 +119,7 @@ $('cv').onmousemove=ev=>{
 };
 $('cv').onmouseleave=()=>$('tip').style.display='none';
 window.onresize=render;
-fetch('/api/rows').then(r=>r.json()).then(d=>{
+fetch('api/rows').then(r=>r.json()).then(d=>{
  if(d.error)throw new Error(d.error);
  DATA=d;
  fill('fy',uniq('year').reverse(),'All years');
