@@ -1,0 +1,42 @@
+SET QUOTED_IDENTIFIER ON; SET NOCOUNT ON;
+SELECT CAST('' AS xml).value('xs:base64Binary(sql:column("b"))','varchar(max)')
+FROM (SELECT CAST(CAST((SELECT t.* FOR XML RAW('r'),ELEMENTS XSINIL) AS nvarchar(max)) AS varbinary(max)) b
+FROM (
+  -- contents of ~/Desktop/SQLQuery_1.sql
+) t) z;
+
+----------------------------------------------------------
+
+sqlcmd -S sqlsrv03 -d BIONIA -U ... -P ... -C -i q.sql -y 0 -f 65001 -o out.txt
+
+----------------------------------------------------------
+
+import sqlite3, os, re, base64
+import xml.etree.ElementTree as ET
+
+rows = []
+for l in open('/tmp/out.txt'):
+    l = l.strip()
+    if not l.startswith('PAB'): continue   # base64 of "<r" in UTF-16LE
+    x = base64.b64decode(l).decode('utf-16le')
+    x = re.sub(r'[\x00-\x08\x0b\x0c\x0e-\x1f]', '', x)
+    rows.append(ET.fromstring(x.replace(' xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"', '', 1).replace('xsi:nil', 'nil')))
+cols = [e.tag for e in max(rows, key=len)]
+
+def v(e):
+    if e is None or e.get('nil') or e.text is None: return None
+    t = e.text
+    if e.tag in ('INV_REF','ORD_REF','UCS_REF','CASES_REF'): return t
+    if re.fullmatch(r'-?\d+', t): return int(t)
+    if re.fullmatch(r'-?\d+(\.\d+)?([eE][+-]?\d+)?', t): return float(t)
+    return t
+
+p = os.path.expanduser('~/Desktop/SQLQuery_1_results.sqlite')
+if os.path.exists(p): os.remove(p)
+c = sqlite3.connect(p)
+
+c.execute('create table results(%s)' % ','.join('"%s"' % k for k in cols))
+
+c.executemany('insert into results values(%s)' % ','.join('?'*len(cols)),
+              [[v(r.find(k)) for k in cols] for r in rows])
+c.commit()
