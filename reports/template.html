@@ -1,0 +1,132 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><title>Cost vs Budget</title>
+<style>
+body{font:13px/1.4 -apple-system,Segoe UI,Arial,sans-serif;margin:16px;color:#222}
+h1{font-size:18px;margin:0 0 10px}
+.filters{display:flex;gap:14px;flex-wrap:wrap;margin-bottom:10px;align-items:end}
+.filters label{display:flex;flex-direction:column;font-weight:600;font-size:12px}
+select,button{padding:4px;min-width:150px}button{min-width:0;cursor:pointer}
+table :is(td,th):nth-child(11){display:none}
+table.b-inv :is(td,th):is(:nth-child(7),:nth-child(8)){display:none}
+table.b-ord :is(td,th):is(:nth-child(9),:nth-child(10)){display:none}
+#wrap{max-height:40vh;overflow:auto;border:1px solid #ccc}
+table{border-collapse:collapse;width:100%}
+th,td{border-bottom:1px solid #ddd;padding:4px 8px;text-align:left}
+th{background:#f0f2f5;position:sticky;top:0}
+td.n,th.n{text-align:right;font-variant-numeric:tabular-nums}
+tr.order{background:#eef3fb;font-weight:600;cursor:pointer}
+tr.order:hover{background:#e0eafa}
+tr.item td:first-child{padding-left:34px}
+tr.plain{background:#fff}
+.tog{display:inline-block;width:16px;color:#456}
+.tot td{font-weight:700;border-top:2px solid #888;background:#ffe9a8;position:sticky;bottom:0}
+.note{color:#666;margin:6px 0 14px}
+#chart{margin-top:20px;position:relative}
+#tip{position:absolute;display:none;pointer-events:none;background:#222;color:#fff;padding:6px 8px;border-radius:4px;font-size:12px;white-space:nowrap;z-index:5}
+.legend span{margin-right:16px}.legend i{display:inline-block;width:12px;height:12px;margin-right:4px;vertical-align:-1px}
+</style></head><body>
+<h1>Cost vs Budget</h1>
+<div class="filters">
+ <label>Cost basis<select id="fb"><option value="inv">Invoices</option><option value="ord">Orders</option></select></label>
+ <label>Year<select id="fy"></select></label>
+ <label>Vessel<select id="fv"></select></label>
+ <label>Account<select id="fa"></select></label>
+ <button id="toggle">Expand all</button>
+</div>
+<div class="note">The Cost basis filter selects whether invoiced or ordered amounts (net) are shown and charted; rows without an invoice (or order) are not shown in that basis. Budget is yearly per vessel and account. Amounts in document currency (account 600000007 rows have no currency); totals mix currencies as in the source data.</div>
+<div id="wrap"><table><thead><tr>
+<th>Order / Item</th><th>Date</th><th>Vessel</th><th>Account</th><th>Supplier</th><th>Invoice</th>
+<th class="n">Ord. qty</th><th class="n">Ordered</th><th class="n">Inv. qty</th><th class="n">Invoiced</th><th class="n">Cost</th><th>Cur</th>
+</tr></thead><tbody id="body"></tbody></table></div>
+<div id="chart"><h3 style="margin-bottom:4px">Cost vs budget by vessel / account / year</h3>
+<div class="legend"><span><i style="background:#9db8e0"></i>Budget</span><span><i style="background:#2f6db5"></i>Cost</span><span><i style="background:#c0392b"></i>Cost over budget</span></div>
+<canvas id="cv" height="360"></canvas><div id="tip"></div></div>
+<script>
+let DATA=[];
+const $=id=>document.getElementById(id);
+const fmt=v=>v==null?'':v.toLocaleString('en-US',{minimumFractionDigits:2,maximumFractionDigits:2});
+const open=new Set();
+function fill(id,vals,all){const s=$(id);s.innerHTML='';
+ [['',all],...vals.map(v=>[v,v])].forEach(([v,t])=>s.add(new Option(t,v)));}
+const uniq=k=>[...new Set(DATA.map(r=>r[k]).filter(x=>x!=null))].sort();
+['fb','fy','fv','fa'].forEach(i=>$(i).onchange=render);
+$('toggle').onclick=()=>{
+ const orders=[...new Set(filtered().map(r=>r.order).filter(Boolean))];
+ if(orders.every(o=>open.has(o)))open.clear();else orders.forEach(o=>open.add(o));
+ render()};
+const basis=()=>$('fb').value;
+// cost of a row under the selected basis (null = row not part of that basis)
+const costOf=r=>basis()==='inv'?r.invamt:r.ordamt;
+function filtered(){const y=$('fy').value,v=$('fv').value,a=$('fa').value;
+ return DATA.filter(r=>costOf(r)!=null&&(!y||r.year==y)&&(!v||r.vessel==v)&&(!a||r.account==a));}
+function td(t,c){return `<td${c?` class="${c}"`:''}>${t==null?'':t}</td>`}
+function esc(s){return String(s??'').replace(/[&<>]/g,m=>({'&':'&amp;','<':'&lt;','>':'&gt;'}[m]))}
+function render(){
+ const rows=filtered(),groups=new Map(),plain=[];
+ rows.forEach(r=>{if(r.plain)plain.push(r);else{if(!groups.has(r.order))groups.set(r.order,[]);groups.get(r.order).push(r)}});
+ const sum=(a,k)=>a.reduce((s,r)=>s+((k==='cost'?costOf(r):r[k])||0),0);
+ const hasAny=(a,k)=>a.some(r=>r[k]!=null);
+ let h='';
+ [...groups.entries()].sort((a,b)=>b[1][0].date.localeCompare(a[1][0].date)).forEach(([o,it])=>{
+  const f=it[0],isOpen=open.has(o);
+  const invs=[...new Set(it.map(r=>r.inv).filter(Boolean))].join(', ');
+  h+=`<tr class="order" data-o="${esc(o)}">`+td(`<span class="tog">${isOpen?'▼':'▶'}</span>${esc(o)} (${it.length})`)+td(f.date)+td(esc(f.vessel))+td(esc(f.account))+td(esc(f.supplier))+td(esc(invs))
+   +td('','n')+td(fmt(sum(it,'ordamt')),'n')+td('','n')+td(hasAny(it,'invamt')?fmt(sum(it,'invamt')):'','n')+td(fmt(sum(it,'cost')),'n')+td(f.curr)+'</tr>';
+  if(isOpen)it.forEach(r=>{h+='<tr class="item">'+td(esc(r.item))+td('')+td('')+td('')+td('')+td(esc(r.inv))
+   +td(r.ordqty,'n')+td(fmt(r.ordamt),'n')+td(r.invqty,'n')+td(fmt(r.invamt),'n')+td(fmt(costOf(r)),'n')+td(r.curr)+'</tr>'});
+ });
+ plain.sort((a,b)=>b.date.localeCompare(a.date)).forEach(r=>{
+  h+='<tr class="plain">'+td('<span class="tog"></span>'+esc(r.item))+td(r.date)+td(esc(r.vessel))+td(esc(r.account))+td('')+td('')
+   +td('','n')+td('','n')+td(r.invqty,'n')+td(fmt(r.invamt),'n')+td(fmt(costOf(r)),'n')+td('')+'</tr>'});
+ h+='<tr class="tot">'+td('Total')+'<td></td>'.repeat(6)+td(fmt(sum(rows,'ordamt')),'n')+td('','n')+td(fmt(sum(rows,'invamt')),'n')+td(fmt(sum(rows,'cost')),'n')+td('')+'</tr>';
+ $('body').innerHTML=h;
+ $('body').closest('table').className='b-'+basis();
+ $('toggle').textContent=groups.size&&[...groups.keys()].every(o=>open.has(o))?'Collapse all':'Expand all';
+ document.querySelectorAll('tr.order').forEach(tr=>tr.onclick=()=>{const o=tr.dataset.o;open.has(o)?open.delete(o):open.add(o);render()});
+ chart(rows);
+}
+function chart(rows){
+ // budget repeats on every row of a vessel/account/year: count it once per key
+ const m=new Map();
+ rows.forEach(r=>{const k=r.vessel+' | '+r.account.split('-')[0]+' | '+r.year;
+  const e=m.get(k)||{cost:0,budget:r.budget};e.cost+=costOf(r)||0;if(e.budget==null)e.budget=r.budget;m.set(k,e)});
+ const d=[...m.entries()].sort();
+ const cv=$('cv'),dpr=window.devicePixelRatio||1,W=cv.parentElement.clientWidth,H=360,ctx=cv.getContext('2d');
+ cv.style.width=W+'px';cv.style.height=H+'px';cv.width=W*dpr;cv.height=H*dpr;ctx.setTransform(dpr,0,0,dpr,0,0);ctx.clearRect(0,0,W,H);
+ if(!d.length)return;
+ const L=70,B=130,T=10,R=10,max=Math.max(1,...d.map(([,e])=>Math.max(e.cost,e.budget||0)))*1.05;
+ bars=[];
+ const ph=H-T-B,gw=(W-L-R)/d.length,bw=Math.min(22,gw/2.4);
+ ctx.font='11px sans-serif';ctx.strokeStyle='#ddd';ctx.fillStyle='#555';ctx.textAlign='right';
+ for(let i=0;i<=5;i++){const y=T+ph-ph*i/5;ctx.beginPath();ctx.moveTo(L,y);ctx.lineTo(W-R,y);ctx.stroke();
+  ctx.fillText(Math.round(max*i/5).toLocaleString('en-US'),L-6,y+4)}
+ d.forEach(([k,e],i)=>{const x=L+gw*i+gw/2,bh=ph*(e.budget||0)/max,ch=ph*e.cost/max;
+  bars.push({x0:x-bw,x1:x+bw,k,e});
+  ctx.fillStyle='#9db8e0';ctx.fillRect(x-bw,T+ph-bh,bw,bh);
+  ctx.fillStyle=e.budget!=null&&e.cost>e.budget?'#c0392b':'#2f6db5';ctx.fillRect(x,T+ph-ch,bw,ch);
+  ctx.save();ctx.translate(x,T+ph+8);ctx.rotate(Math.PI/3);ctx.fillStyle='#333';ctx.textAlign='left';ctx.fillText(k,0,0);ctx.restore()});
+}
+let bars=[];
+$('cv').onmousemove=ev=>{
+ const rc=$('cv').getBoundingClientRect(),x=ev.clientX-rc.left,tip=$('tip');
+ const b=bars.find(b=>x>=b.x0&&x<=b.x1);
+ if(!b){tip.style.display='none';return}
+ const bud=b.e.budget;
+ tip.innerHTML=`<b>${esc(b.k)}</b><br>Budget: ${bud==null?'n/a':fmt(bud)}<br>Cost: ${fmt(b.e.cost)}`+(bud==null?'':`<br>${b.e.cost>bud?'Over':'Under'} budget by ${fmt(Math.abs(b.e.cost-bud))}`);
+ tip.style.display='block';
+ tip.style.left=Math.min(ev.clientX-rc.left+14,rc.width-tip.offsetWidth)+'px';
+ tip.style.top=(ev.clientY-rc.top+$('cv').offsetTop+14)+'px';
+};
+$('cv').onmouseleave=()=>$('tip').style.display='none';
+window.onresize=render;
+fetch('/api/rows').then(r=>r.json()).then(d=>{
+ if(d.error)throw new Error(d.error);
+ DATA=d;
+ fill('fy',uniq('year').reverse(),'All years');
+ const cy=String(new Date().getFullYear());
+ if([...$('fy').options].some(o=>o.value===cy))$('fy').value=cy;
+ fill('fv',uniq('vessel'),'All vessels');
+ fill('fa',uniq('account'),'All accounts');
+ render();
+}).catch(e=>{$('body').innerHTML='<tr><td colspan="12">Failed to load data: '+esc(e.message)+'</td></tr>'});
+</script></body></html>
