@@ -1,10 +1,14 @@
 Create a cost-vs-budget report based on `<SQLite file path>` (a snapshot of `<SQL Server view/query>`), as a Python backend plus a single HTML page.
 
 **Table**
-- One order-item (or invoice-item) line per row, collapsible per order, with an expand/collapse arrow on each order row.
-- Rows for account `<no-item account, e.g. 600000007>` have no items, so show them flat with no expand/collapse.
+- One order-item (or invoice-item) line per row, grouped in collapsible levels: year > vessel > account > order > item. Each group row has an expand/collapse arrow, a row count and totals (ordered, invoiced, cost), with a distinct shade and indent per level.
+- Columns: Order / Item, Date, Supplier, a reference column, quantities and amounts. There are no Vessel or Account columns; group rows carry those names.
+- Show Date, Supplier and the reference only on the lowest-level rows (items), not on group rows.
+- The reference column follows the cost basis: "Invoice" (invoice ref) for Invoices, "Order" (order ref) for Orders.
+- Rows for account `<no-item account, e.g. 600000007>` have no items, so show them flat under their account with no expand/collapse.
+- On load, expand the year level only; the other levels start collapsed. Years are sorted newest first.
 - Pin the table header and the Total row, and make the Total row a distinct colour. The table scrolls inside its own box (about 40% of the window height), so the graph is visible without scrolling the page.
-- One "Toggle" button expands or collapses all orders, and its label switches between "Expand all" and "Collapse all".
+- One "Toggle" button expands or collapses all levels, and its label switches between "Expand all" and "Collapse all".
 - Show both totals (ordered and invoiced).
 
 **Filters**

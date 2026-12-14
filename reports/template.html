@@ -6,17 +6,19 @@ h1{font-size:18px;margin:0 0 10px}
 .filters{display:flex;gap:14px;flex-wrap:wrap;margin-bottom:10px;align-items:end}
 .filters label{display:flex;flex-direction:column;font-weight:600;font-size:12px}
 select,button{padding:4px;min-width:150px}button{min-width:0;cursor:pointer}
-table :is(td,th):nth-child(11){display:none}
-table.b-inv :is(td,th):is(:nth-child(7),:nth-child(8)){display:none}
-table.b-ord :is(td,th):is(:nth-child(9),:nth-child(10)){display:none}
+table :is(td,th):nth-child(9){display:none}
+table.b-inv :is(td,th):is(:nth-child(5),:nth-child(6)){display:none}
+table.b-ord :is(td,th):is(:nth-child(7),:nth-child(8)){display:none}
 #wrap{max-height:40vh;overflow:auto;border:1px solid #ccc}
 table{border-collapse:collapse;width:100%}
 th,td{border-bottom:1px solid #ddd;padding:4px 8px;text-align:left}
 th{background:#f0f2f5;position:sticky;top:0}
 td.n,th.n{text-align:right;font-variant-numeric:tabular-nums}
-tr.order{background:#eef3fb;font-weight:600;cursor:pointer}
-tr.order:hover{background:#e0eafa}
-tr.item td:first-child{padding-left:34px}
+tr.grp{font-weight:600;cursor:pointer}
+tr.g0{background:#c3d2ea}tr.g1{background:#d5e0f2}tr.g1 td:first-child{padding-left:26px}tr.g2{background:#e3ebf7}tr.g2 td:first-child{padding-left:50px}
+tr.order{background:#eef3fb}tr.order td:first-child{padding-left:74px}
+tr.grp:hover{filter:brightness(.95)}
+tr.item td:first-child,tr.plain td:first-child{padding-left:108px}
 tr.plain{background:#fff}
 .tog{display:inline-block;width:16px;color:#456}
 .tot td{font-weight:700;border-top:2px solid #888;background:#ffe9a8;position:sticky;bottom:0}
@@ -35,7 +37,7 @@ tr.plain{background:#fff}
 </div>
 <div class="note">The Cost basis filter selects whether invoiced or ordered amounts (net) are shown and charted; rows without an invoice (or order) are not shown in that basis. Budget is yearly per vessel and account. Amounts in document currency (account 600000007 rows have no currency); totals mix currencies as in the source data.</div>
 <div id="wrap"><table><thead><tr>
-<th>Order / Item</th><th>Date</th><th>Vessel</th><th>Account</th><th>Supplier</th><th>Invoice</th>
+<th>Order / Item</th><th>Date</th><th>Supplier</th><th id="refh">Invoice</th>
 <th class="n">Ord. qty</th><th class="n">Ordered</th><th class="n">Inv. qty</th><th class="n">Invoiced</th><th class="n">Cost</th><th>Cur</th>
 </tr></thead><tbody id="body"></tbody></table></div>
 <div id="chart"><h3 style="margin-bottom:4px">Cost vs budget by vessel / account / year</h3>
@@ -51,8 +53,8 @@ function fill(id,vals,all){const s=$(id);s.innerHTML='';
 const uniq=k=>[...new Set(DATA.map(r=>r[k]).filter(x=>x!=null))].sort();
 ['fb','fy','fv','fa'].forEach(i=>$(i).onchange=render);
 $('toggle').onclick=()=>{
- const orders=[...new Set(filtered().map(r=>r.order).filter(Boolean))];
- if(orders.every(o=>open.has(o)))open.clear();else orders.forEach(o=>open.add(o));
+ const ks=allKeys(filtered());
+ if(ks.every(k=>open.has(k)))open.clear();else ks.forEach(k=>open.add(k));
  render()};
 const basis=()=>$('fb').value;
 // cost of a row under the selected basis (null = row not part of that basis)
@@ -61,28 +63,51 @@ function filtered(){const y=$('fy').value,v=$('fv').value,a=$('fa').value;
  return DATA.filter(r=>costOf(r)!=null&&(!y||r.year==y)&&(!v||r.vessel==v)&&(!a||r.account==a));}
 function td(t,c){return `<td${c?` class="${c}"`:''}>${t==null?'':t}</td>`}
 function esc(s){return String(s??'').replace(/[&<>]/g,m=>({'&':'&amp;','<':'&lt;','>':'&gt;'}[m]))}
+const ky=r=>'y:'+r.year,kv=r=>ky(r)+'|v:'+r.vessel,ka=r=>kv(r)+'|a:'+r.account,ko=r=>ka(r)+'|o:'+r.order;
+function allKeys(rows){const s=new Set();rows.forEach(r=>{s.add(ky(r));s.add(kv(r));s.add(ka(r));if(!r.plain)s.add(ko(r))});return [...s]}
+function group(rows,keyf){const m=new Map();rows.forEach(r=>{const k=keyf(r);if(!m.has(k))m.set(k,[]);m.get(k).push(r)});return m}
 function render(){
- const rows=filtered(),groups=new Map(),plain=[];
- rows.forEach(r=>{if(r.plain)plain.push(r);else{if(!groups.has(r.order))groups.set(r.order,[]);groups.get(r.order).push(r)}});
+ const rows=filtered();
  const sum=(a,k)=>a.reduce((s,r)=>s+((k==='cost'?costOf(r):r[k])||0),0);
  const hasAny=(a,k)=>a.some(r=>r[k]!=null);
+ const tog=(k,lvl,label,n)=>`<span class="tog">${open.has(k)?'▼':'▶'}</span>${esc(label)} (${n})`;
+ const sums=a=>td('','n')+td(fmt(sum(a,'ordamt')),'n')+td('','n')+td(hasAny(a,'invamt')?fmt(sum(a,'invamt')):'','n')+td(fmt(sum(a,'cost')),'n');
  let h='';
- [...groups.entries()].sort((a,b)=>b[1][0].date.localeCompare(a[1][0].date)).forEach(([o,it])=>{
-  const f=it[0],isOpen=open.has(o);
-  const invs=[...new Set(it.map(r=>r.inv).filter(Boolean))].join(', ');
-  h+=`<tr class="order" data-o="${esc(o)}">`+td(`<span class="tog">${isOpen?'▼':'▶'}</span>${esc(o)} (${it.length})`)+td(f.date)+td(esc(f.vessel))+td(esc(f.account))+td(esc(f.supplier))+td(esc(invs))
-   +td('','n')+td(fmt(sum(it,'ordamt')),'n')+td('','n')+td(hasAny(it,'invamt')?fmt(sum(it,'invamt')):'','n')+td(fmt(sum(it,'cost')),'n')+td(f.curr)+'</tr>';
-  if(isOpen)it.forEach(r=>{h+='<tr class="item">'+td(esc(r.item))+td('')+td('')+td('')+td('')+td(esc(r.inv))
-   +td(r.ordqty,'n')+td(fmt(r.ordamt),'n')+td(r.invqty,'n')+td(fmt(r.invamt),'n')+td(fmt(costOf(r)),'n')+td(r.curr)+'</tr>'});
+ const byDate=(a,b)=>b[1][0].date.localeCompare(a[1][0].date);
+ [...group(rows,r=>r.year).entries()].sort((a,b)=>String(b[0]).localeCompare(String(a[0]))).forEach(([yn,yr])=>{
+ const yk='y:'+yn;
+ h+=`<tr class="grp g0" data-k="${esc(yk)}">`+td(tog(yk,0,yn,yr.length))+td('')+td('')+td('')+sums(yr)+td('')+'</tr>';
+ if(!open.has(yk))return;
+ [...group(yr,r=>r.vessel).entries()].sort((a,b)=>String(a[0]).localeCompare(String(b[0]))).forEach(([vn,vr])=>{
+  const vk=yk+'|v:'+vn;
+  h+=`<tr class="grp g1" data-k="${esc(vk)}">`+td(tog(vk,1,vn,vr.length))+td('')+td('')+td('')+sums(vr)+td('')+'</tr>';
+  if(!open.has(vk))return;
+  [...group(vr,r=>r.account).entries()].sort((a,b)=>String(a[0]).localeCompare(String(b[0]))).forEach(([an,ar])=>{
+   const ak=vk+'|a:'+an;
+   h+=`<tr class="grp g2" data-k="${esc(ak)}">`+td(tog(ak,2,an,ar.length))+td('')+td('')+td('')+sums(ar)+td('')+'</tr>';
+   if(!open.has(ak))return;
+   const groups=new Map(),plain=[];
+   ar.forEach(r=>{if(r.plain)plain.push(r);else{if(!groups.has(r.order))groups.set(r.order,[]);groups.get(r.order).push(r)}});
+   [...groups.entries()].sort(byDate).forEach(([o,it])=>{
+    const f=it[0],ok=ak+'|o:'+o,isOpen=open.has(ok);
+    h+=`<tr class="grp order" data-k="${esc(ok)}">`+td(`<span class="tog">${isOpen?'▼':'▶'}</span>${esc(o)} (${it.length})`)+td('')+td('')+td('')
+     +td('','n')+td(fmt(sum(it,'ordamt')),'n')+td('','n')+td(hasAny(it,'invamt')?fmt(sum(it,'invamt')):'','n')+td(fmt(sum(it,'cost')),'n')+td(f.curr)+'</tr>';
+    if(isOpen)it.forEach(r=>{h+='<tr class="item">'+td(esc(r.item))+td(r.date)+td(esc(r.supplier))+td(esc(basis()==='inv'?r.inv:r.order))
+     +td(r.ordqty,'n')+td(fmt(r.ordamt),'n')+td(r.invqty,'n')+td(fmt(r.invamt),'n')+td(fmt(costOf(r)),'n')+td(r.curr)+'</tr>'});
+   });
+   plain.sort((a,b)=>b.date.localeCompare(a.date)).forEach(r=>{
+    h+='<tr class="plain">'+td('<span class="tog"></span>'+esc(r.item))+td(r.date)+td(esc(r.supplier))+td('')
+     +td('','n')+td('','n')+td(r.invqty,'n')+td(fmt(r.invamt),'n')+td(fmt(costOf(r)),'n')+td('')+'</tr>'});
+  });
  });
- plain.sort((a,b)=>b.date.localeCompare(a.date)).forEach(r=>{
-  h+='<tr class="plain">'+td('<span class="tog"></span>'+esc(r.item))+td(r.date)+td(esc(r.vessel))+td(esc(r.account))+td('')+td('')
-   +td('','n')+td('','n')+td(r.invqty,'n')+td(fmt(r.invamt),'n')+td(fmt(costOf(r)),'n')+td('')+'</tr>'});
- h+='<tr class="tot">'+td('Total')+'<td></td>'.repeat(6)+td(fmt(sum(rows,'ordamt')),'n')+td('','n')+td(fmt(sum(rows,'invamt')),'n')+td(fmt(sum(rows,'cost')),'n')+td('')+'</tr>';
+ });
+ h+='<tr class="tot">'+td('Total')+'<td></td>'.repeat(4)+td(fmt(sum(rows,'ordamt')),'n')+td('','n')+td(fmt(sum(rows,'invamt')),'n')+td(fmt(sum(rows,'cost')),'n')+td('')+'</tr>';
  $('body').innerHTML=h;
+ $('refh').textContent=basis()==='inv'?'Invoice':'Order';
  $('body').closest('table').className='b-'+basis();
- $('toggle').textContent=groups.size&&[...groups.keys()].every(o=>open.has(o))?'Collapse all':'Expand all';
- document.querySelectorAll('tr.order').forEach(tr=>tr.onclick=()=>{const o=tr.dataset.o;open.has(o)?open.delete(o):open.add(o);render()});
+ const ks=allKeys(rows);
+ $('toggle').textContent=ks.length&&ks.every(k=>open.has(k))?'Collapse all':'Expand all';
+ document.querySelectorAll('tr.grp').forEach(tr=>tr.onclick=()=>{const k=tr.dataset.k;open.has(k)?open.delete(k):open.add(k);render()});
  chart(rows);
 }
 function chart(rows){
@@ -127,6 +152,7 @@ fetch('api/rows').then(r=>r.json()).then(d=>{
  if([...$('fy').options].some(o=>o.value===cy))$('fy').value=cy;
  fill('fv',uniq('vessel'),'All vessels');
  fill('fa',uniq('account'),'All accounts');
+ filtered().forEach(r=>open.add(ky(r)));
  render();
-}).catch(e=>{$('body').innerHTML='<tr><td colspan="12">Failed to load data: '+esc(e.message)+'</td></tr>'});
+}).catch(e=>{$('body').innerHTML='<tr><td colspan="10">Failed to load data: '+esc(e.message)+'</td></tr>'});
 </script></body></html>
