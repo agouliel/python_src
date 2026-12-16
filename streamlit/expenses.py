@@ -81,8 +81,9 @@ row_height = 35
 header_height = 38
 height = header_height + row_height * len(pivot) + 3
 
-col_config = {col: st.column_config.NumberColumn(format="%.2f") for col in pivot.columns}
-col_config['Avg'] = st.column_config.NumberColumn(format="%d", width="small")
+col_config = {col: st.column_config.NumberColumn(format="%d", width=60) for col in pivot.columns}
+col_config['Total'] = st.column_config.NumberColumn(format="%d", width=70)
+col_config['Avg'] = st.column_config.NumberColumn(format="%d", width=55)
 
 bold = 'font-weight: bold'
 styled = (
@@ -123,7 +124,7 @@ with col_detail:
                 st.write('No expenses.')
             else:
                 for _, row in items.iterrows():
-                    st.markdown(f"[**{row['date_start'].strftime('%d')}** {row['summary']} — {row['amount']:,.2f}]({row['url']})")
+                    st.markdown(f"[**{row['date_start'].strftime('%d')}** {row['summary']} — {row['amount']:,.0f}]({row['url']})")
     else:
         st.caption('Click a cell to see details.')
 
