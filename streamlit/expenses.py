@@ -66,6 +66,8 @@ pivot.columns = [month_names[m] for m in pivot.columns]
 pivot.index.name = None
 pivot = pivot.sort_index()
 pivot['Total'] = pivot.sum(axis=1)
+# average over the months elapsed so far in the year (up to the latest month with data)
+pivot['Monthly Average'] = pivot['Total'] / filtered['month'].max()
 
 # Income is excluded from the totals and shown at the bottom
 is_income = pivot.index.str.lstrip('#').str.lower() == 'income'
@@ -81,11 +83,18 @@ height = header_height + row_height * len(pivot) + 3
 
 col_config = {col: st.column_config.NumberColumn(format="%.2f") for col in pivot.columns}
 
+bold = 'font-weight: bold'
+styled = (
+    pivot.style
+    .apply(lambda r: [bold] * len(r) if r.name == 'Total' else [''] * len(r), axis=1)
+    .set_properties(subset=['Total'], **{'font-weight': 'bold'})
+)
+
 col_table, col_detail = st.columns([4, 1])
 
 with col_table:
     event = st.dataframe(
-        pivot,
+        styled,
         use_container_width=True,
         height=height,
         column_config=col_config,
@@ -99,7 +108,7 @@ with col_detail:
     if cells:
         hashtag = pivot.index[cells[0][0]]
         month_col = cells[0][1]
-        if hashtag == 'Total' or month_col == 'Total':
+        if hashtag == 'Total' or month_col in ('Total', 'Monthly Average'):
             st.info('No details for totals.')
         elif month_col not in month_num:
             st.info('No details available.')
