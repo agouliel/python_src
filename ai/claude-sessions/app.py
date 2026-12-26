@@ -1,10 +1,12 @@
 #!/usr/bin/env python3
-"""Web UI for browsing Claude Code sessions. Usage: python3 app.py [port]"""
-import json, os, sys, glob, time
+"""Web UI for browsing Claude Code and Copilot CLI sessions.
+Usage: python3 app.py [--claude DIR] [--copilot DIR] [--port PORT]
+  e.g. python3 app.py --claude ~/.claude/projects --copilot ~/.copilot/session-state"""
+import argparse, json, os, glob, signal
 from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
 from urllib.parse import urlparse, parse_qs
 
-ROOT = os.path.expanduser("~/.claude/projects")
+CLAUDE_DIR = COPILOT_DIR = None
 HERE = os.path.dirname(os.path.abspath(__file__))
 _cache = {}  # path -> (mtime, session)
 
@@ -32,7 +34,7 @@ def load(path):
     c = _cache.get(path)
     if c and c[0] == st.st_mtime:
         return c[1]
-    s = dict(id=os.path.basename(path)[:-6], project=os.path.basename(os.path.dirname(path)),
+    s = dict(source="claude", id=os.path.basename(path)[:-6], project=os.path.basename(os.path.dirname(path)),
              file=path, size=st.st_size, title="", first_prompt="", cwd="", branch="",
              start=None, end=None, user=0, assistant=0, tools=0, models=[], messages=[])
     models = set()
@@ -72,6 +74,10 @@ def load(path):
                         s["first_prompt"] = text.strip()[:300]
             if text.strip():
                 s["messages"].append(dict(role=t, ts=ts, text=text, human=t == "user" and is_human))
+    return finish(s, path, st, models)
+
+
+def finish(s, path, st, models):
     s["models"] = sorted(models)
     s["title"] = s["title"] or s["first_prompt"][:80] or s["id"]
     s["ublob"] = "\n".join(m["text"] for m in s["messages"] if m["human"]).lower() + "\n" + s["title"].lower()
@@ -80,12 +86,77 @@ def load(path):
     return s
 
 
+def load_copilot(path):
+    st = os.stat(path)
+    c = _cache.get(path)
+    if c and c[0] == st.st_mtime:
+        return c[1]
+    sdir = os.path.dirname(path)
+    s = dict(source="copilot", id=os.path.basename(sdir), project="", file=path, size=st.st_size,
+             title="", first_prompt="", cwd="", branch="", start=None, end=None,
+             user=0, assistant=0, tools=0, models=[], messages=[])
+    try:  # flat key: value file
+        with open(os.path.join(sdir, "workspace.yaml"), errors="replace") as fh:
+            ws = dict(l.rstrip("\n").split(": ", 1) for l in fh if ": " in l)
+        s["title"] = ws.get("name", "")
+        s["cwd"] = ws.get("cwd", "")
+        s["branch"] = ws.get("branch", "")
+        s["project"] = ws.get("repository", "")
+    except OSError:
+        pass
+    models = set()
+    with open(path, errors="replace") as fh:
+        for line in fh:
+            try:
+                d = json.loads(line)
+            except Exception:
+                continue
+            t = d.get("type")
+            ts = d.get("timestamp")
+            data = d.get("data") or {}
+            if t == "session.start":
+                ctx = data.get("context") or {}
+                s["cwd"] = s["cwd"] or ctx.get("cwd", "")
+                s["branch"] = s["branch"] or ctx.get("branch", "")
+                s["project"] = s["project"] or ctx.get("repository", "")
+            if t not in ("user.message", "assistant.message"):
+                continue
+            if ts:
+                s["start"] = min(s["start"], ts) if s["start"] else ts
+                s["end"] = max(s["end"], ts) if s["end"] else ts
+            text = data.get("content") or ""
+            if t == "assistant.message":
+                s["assistant"] += 1
+                if data.get("model"):
+                    models.add(data["model"])
+                if text.strip():
+                    s["messages"].append(dict(role="assistant", ts=ts, text=text, human=False))
+                for tr in data.get("toolRequests") or []:
+                    s["tools"] += 1
+                    s["messages"].append(dict(role="assistant", ts=ts, human=False, text="[tool %s] %s" % (
+                        tr.get("name"), json.dumps(tr.get("arguments"), ensure_ascii=False)[:2000])))
+            else:
+                s["user"] += 1
+                if not s["first_prompt"] and text.strip():
+                    s["first_prompt"] = text.strip()[:300]
+                if text.strip():
+                    s["messages"].append(dict(role="user", ts=ts, text=text, human=True))
+    if not s["project"]:
+        s["project"] = os.path.basename(s["cwd"].rstrip("/"))
+    return finish(s, path, st, models)
+
+
 def all_sessions():
-    return [load(p) for p in glob.glob(os.path.join(ROOT, "*", "*.jsonl"))]
+    out = []
+    if CLAUDE_DIR:
+        out += [load(p) for p in glob.glob(os.path.join(CLAUDE_DIR, "*", "*.jsonl"))]
+    if COPILOT_DIR:
+        out += [load_copilot(p) for p in glob.glob(os.path.join(COPILOT_DIR, "*", "events.jsonl"))]
+    return out
 
 
 def summary(s, q=None, uo=False):
-    r = {k: s[k] for k in ("id", "project", "title", "first_prompt", "cwd", "branch", "start", "end",
+    r = {k: s[k] for k in ("source", "id", "project", "title", "first_prompt", "cwd", "branch", "start", "end",
                            "user", "assistant", "tools", "models", "size")}
     if q:
         blob = s["ublob"] if uo else s["blob"]
@@ -104,7 +175,9 @@ def search(p):
     res = []
     uo = g("user_only") == "1"
     for s in all_sessions():
-        if g("project") and s["project"] != g("project"):
+        if g("source") and s["source"] != g("source"):
+            continue
+        if g("project") and g("project").lower() not in s["project"].lower():
             continue
         if g("branch") and s["branch"] != g("branch"):
             continue
@@ -171,6 +244,22 @@ class H(BaseHTTPRequestHandler):
 
 
 if __name__ == "__main__":
-    port = int(sys.argv[1]) if len(sys.argv) > 1 else 8765
-    print("http://127.0.0.1:%d" % port)
-    ThreadingHTTPServer(("127.0.0.1", port), H).serve_forever()
+    ap = argparse.ArgumentParser(description="Browse Claude Code and Copilot CLI sessions")
+    ap.add_argument("--claude", metavar="DIR", help="Claude projects folder (e.g. ~/.claude/projects)")
+    ap.add_argument("--copilot", metavar="DIR", help="Copilot session-state folder (e.g. ~/.copilot/session-state)")
+    ap.add_argument("--port", type=int, default=8765)
+    a = ap.parse_args()
+    if not (a.claude or a.copilot):
+        ap.error("specify at least one of --claude / --copilot")
+    CLAUDE_DIR = os.path.expanduser(a.claude) if a.claude else None
+    COPILOT_DIR = os.path.expanduser(a.copilot) if a.copilot else None
+    print("http://127.0.0.1:%d" % a.port)
+    srv = ThreadingHTTPServer(("127.0.0.1", a.port), H)
+    srv.daemon_threads = True
+    signal.signal(signal.SIGTERM, lambda *_: (_ for _ in ()).throw(KeyboardInterrupt))
+    try:
+        srv.serve_forever()
+    except KeyboardInterrupt:
+        print("\nShutting down...")
+    finally:
+        srv.server_close()
