@@ -251,6 +251,13 @@ if __name__ == "__main__":
         ap.error("specify at least one of --claude / --copilot")
     CLAUDE_DIR = os.path.expanduser(a.claude) if a.claude else None
     COPILOT_DIR = os.path.expanduser(a.copilot) if a.copilot else None
+    for flag, d in (("--claude", CLAUDE_DIR), ("--copilot", COPILOT_DIR)):
+        if not d:
+            continue
+        if not os.path.isdir(d):
+            ap.error("%s: '%s' does not exist or is not a directory" % (flag, d))
+        if not os.access(d, os.R_OK | os.X_OK):
+            ap.error("%s: '%s' is not readable by this user (check permissions)" % (flag, d))
     print("http://127.0.0.1:%d" % a.port)
     srv = ThreadingHTTPServer(("127.0.0.1", a.port), H)
     srv.daemon_threads = True
