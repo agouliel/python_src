@@ -33,7 +33,7 @@ let facetsDone=false,timer;
 async function list(){
   const p=new URLSearchParams();F.forEach(k=>{const v=k=='user_only'?($(k).checked?'1':''):$(k).value;v&&p.set(k,v)});
   history.replaceState(null,'','?'+p);
-  const r=await (await fetch('/api/sessions?'+p)).json();
+  const r=await (await fetch('api/sessions?'+p)).json();
   if(!facetsDone){facetsDone=true;{r.facets.projects.forEach(v=>$('projects').appendChild(new Option(v,v)));
     r.facets.branches.forEach(v=>$('branch').add(new Option(v,v)))}
     const u=new URLSearchParams(location.search);$('source').value='claude';F.forEach(k=>u.has(k)&&(k=='user_only'?$(k).checked=u.get(k)=='1':$(k).value=u.get(k)));
@@ -45,7 +45,7 @@ async function list(){
   ${s.snippet?`<div class="sn">${hl(s.snippet,q)} <span class="m">(${s.hits} matches)</span></div>`:''}</div>`).join('');
 }
 async function show(id){
-  const s=await (await fetch('/api/session/'+id)).json(),q=$('q').value.trim();
+  const s=await (await fetch('api/session/'+id)).json(),q=$('q').value.trim();
   $('main').innerHTML=`<a onclick="list()">← back</a><h2>${esc(s.title)}</h2>
   <div class="m">${esc(s.cwd)} · ${esc(s.branch)} · ${fd(s.start)} → ${fd(s.end)} · id ${s.id}<br>resume: <code>cd ${esc(s.cwd)} && ${s.source=='copilot'?'copilot --resume='+s.id:'claude --resume '+s.id}</code></div>`+
   s.messages.filter(m=>!$('user_only').checked||m.human).map(m=>{const tool=m.text.startsWith('[tool ');

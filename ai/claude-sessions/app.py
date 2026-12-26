@@ -215,32 +215,30 @@ class H(BaseHTTPRequestHandler):
     def log_message(self, *a):
         pass
 
-    def send(self, body, ctype="application/json", code=200):
-        if not isinstance(body, bytes):
-            body = body.encode()
+    def do_GET(self):
+        u = urlparse(self.path)
+        p = parse_qs(u.query)
+        path = self.path.split("?")[0]
+        body, ctype, code = b"not found", "text/plain", 404
+        try:
+            if path in ("/", "/index.html"):
+                body, ctype, code = open(os.path.join(HERE, "index.html"), "rb").read(), "text/html", 200
+            elif path == "/api/sessions":
+                body, ctype, code = json.dumps(search(p)).encode(), "application/json", 200
+            elif path.startswith("/api/session/"):
+                sid = path.rsplit("/", 1)[1]
+                for s in all_sessions():
+                    if s["id"] == sid:
+                        d = {k: v for k, v in s.items() if k not in ("blob", "file")}
+                        body, ctype, code = json.dumps(d).encode(), "application/json", 200
+                        break
+        except Exception as e:
+            body, ctype, code = json.dumps(dict(error=str(e))).encode(), "application/json", 500
         self.send_response(code)
         self.send_header("Content-Type", ctype + "; charset=utf-8")
         self.send_header("Content-Length", str(len(body)))
         self.end_headers()
         self.wfile.write(body)
-
-    def do_GET(self):
-        u = urlparse(self.path)
-        p = parse_qs(u.query)
-        try:
-            if u.path == "/":
-                return self.send(open(os.path.join(HERE, "index.html")).read(), "text/html")
-            if u.path == "/api/sessions":
-                return self.send(json.dumps(search(p)))
-            if u.path.startswith("/api/session/"):
-                sid = u.path.rsplit("/", 1)[1]
-                for s in all_sessions():
-                    if s["id"] == sid:
-                        d = {k: v for k, v in s.items() if k not in ("blob", "file")}
-                        return self.send(json.dumps(d))
-            return self.send("not found", "text/plain", 404)
-        except Exception as e:
-            return self.send(json.dumps(dict(error=str(e))), code=500)
 
 
 if __name__ == "__main__":
