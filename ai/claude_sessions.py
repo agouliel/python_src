@@ -1,4 +1,8 @@
+# this is CLI-only
+# for a web version, see claude-sessions/
+
 import json, glob, os, datetime
+
 rows = []
 for f in glob.glob(os.path.expanduser("~/.claude/projects/*/*.jsonl")):
     first = cwd = branch = None
@@ -15,5 +19,6 @@ for f in glob.glob(os.path.expanduser("~/.claude/projects/*/*.jsonl")):
                     first = c.strip().replace("\n", " ")
             if first and cwd: break
     rows.append((os.path.getmtime(f), os.path.basename(f)[:-6], cwd or "?", branch or "", (first or "")[:60]))
+
 for m, sid, cwd, br, msg in sorted(rows, reverse=True):
     print(f"{datetime.datetime.fromtimestamp(m):%Y-%m-%d %H:%M}  {sid}  {cwd}  [{br}]  {msg}")

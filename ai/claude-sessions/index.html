@@ -15,11 +15,13 @@ main{padding:16px;max-width:1100px;margin:auto}
 .msg.user{border-color:var(--ac);background:var(--card)}.role{font-size:11px;color:var(--mut);text-transform:uppercase}
 .msg.tool{color:var(--mut);font-family:ui-monospace,monospace;font-size:12px;max-height:160px;overflow:auto}
 a{color:var(--ac);cursor:pointer}
+#pwrap{position:relative}#plist{display:none;position:absolute;top:100%;left:0;min-width:100%;max-height:300px;overflow:auto;background:var(--card);border:1px solid var(--bd);border-radius:6px;z-index:5}
+#plist div{padding:4px 8px;white-space:nowrap;cursor:pointer}#plist div:hover{background:var(--bg);color:var(--ac)}
 </style></head><body>
 <header><div class="row">
 <input id="q" placeholder="Search all session content…">
 <select id="source"><option value="">All sources</option><option value="claude">Claude</option><option value="copilot">Copilot</option></select>
-<input id="project" list="projects" placeholder="All projects (type to filter)" autocomplete="off"><datalist id="projects"></datalist>
+<div id="pwrap"><input id="project" placeholder="All projects (type to filter)" autocomplete="off"><div id="plist"></div></div>
 <select id="branch"><option value="">All branches</option></select>
 <label><input type="checkbox" id="user_only"> My messages only</label>
 <button id="reset">Reset</button></div></header>
@@ -29,12 +31,18 @@ const $=id=>document.getElementById(id),F=['q','source','project','branch','user
 const esc=s=>(s||'').replace(/[&<>]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;'}[c]));
 const hl=(s,q)=>{s=esc(s);if(!q)return s;const e=esc(q).replace(/[.*+?^${}()|[\]\\]/g,'\\$&');return s.replace(new RegExp(e,'gi'),m=>'<mark>'+m+'</mark>')};
 const fd=t=>t?new Date(t).toLocaleString():'';
-let facetsDone=false,timer;
+let facetsDone=false,timer,projects=[];
+function showPL(){const v=$('project').value.toLowerCase(),pl=$('plist');pl.innerHTML='';
+  projects.filter(x=>x.toLowerCase().includes(v)).forEach(x=>{const d=document.createElement('div');d.textContent=x;
+    d.onmousedown=e=>{e.preventDefault();$('project').value=x;pl.style.display='none';list()};pl.appendChild(d)});
+  pl.style.display=pl.children.length?'block':'none'}
+$('project').addEventListener('input',showPL);$('project').addEventListener('focus',showPL);
+$('project').addEventListener('blur',()=>$('plist').style.display='none');
 async function list(){
   const p=new URLSearchParams();F.forEach(k=>{const v=k=='user_only'?($(k).checked?'1':''):$(k).value;v&&p.set(k,v)});
   history.replaceState(null,'','?'+p);
   const r=await (await fetch('api/sessions?'+p)).json();
-  if(!facetsDone){facetsDone=true;{r.facets.projects.forEach(v=>$('projects').appendChild(new Option(v,v)));
+  if(!facetsDone){facetsDone=true;{projects=r.facets.projects;
     r.facets.branches.forEach(v=>$('branch').add(new Option(v,v)))}
     const u=new URLSearchParams(location.search);$('source').value='claude';F.forEach(k=>u.has(k)&&(k=='user_only'?$(k).checked=u.get(k)=='1':$(k).value=u.get(k)));
     return list()}
