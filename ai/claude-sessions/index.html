@@ -6,7 +6,7 @@
 header{position:sticky;top:0;background:var(--bg);padding:12px 16px;border-bottom:1px solid var(--bd);z-index:2}
 .row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
 input,select,button{background:var(--card);color:var(--fg);border:1px solid var(--bd);border-radius:6px;padding:6px 8px;font:inherit}
-#q{flex:1;min-width:240px}button{cursor:pointer}button:hover{border-color:var(--ac)}
+#q{flex:1;min-width:240px}#branch{width:220px}button{cursor:pointer}button:hover{border-color:var(--ac)}
 main{padding:16px;max-width:1100px;margin:auto}
 .card{background:var(--card);border:1px solid var(--bd);border-radius:8px;padding:10px 14px;margin-bottom:8px;cursor:pointer}
 .card:hover{border-color:var(--ac)}.t{font-weight:600}.m{color:var(--mut);font-size:12px;margin-top:4px}
@@ -42,8 +42,13 @@ async function list(){
   const p=new URLSearchParams();F.forEach(k=>{const v=k=='user_only'?($(k).checked?'1':''):$(k).value;v&&p.set(k,v)});
   history.replaceState(null,'','?'+p);
   const r=await (await fetch('api/sessions?'+p)).json();
-  if(!facetsDone){facetsDone=true;{projects=r.facets.projects;
-    r.facets.branches.forEach(v=>$('branch').add(new Option(v,v)))}
+  const bs=$('branch'),cur=bs.value;
+  if(bs.dataset.p!==$('project').value||!facetsDone){bs.dataset.p=$('project').value;
+    bs.length=1;r.facets.branches.forEach(v=>bs.add(new Option(v,v)));
+    bs.value=r.facets.branches.includes(cur)?cur:'';
+    if(bs.value!==cur&&facetsDone)return list()}
+  if(!facetsDone){facetsDone=true;projects=r.facets.projects;
+    bs.value=cur;
     const u=new URLSearchParams(location.search);$('source').value='claude';F.forEach(k=>u.has(k)&&(k=='user_only'?$(k).checked=u.get(k)=='1':$(k).value=u.get(k)));
     return list()}
   const q=$('q').value.trim();

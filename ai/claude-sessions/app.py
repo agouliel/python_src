@@ -206,7 +206,8 @@ def search(p):
         res.sort(key=f, reverse=g("order") != "asc")
     ss = all_sessions()
     facets = dict(projects=sorted({s["project"] for s in ss}),
-                  branches=sorted({s["branch"] for s in ss if s["branch"]}),
+                  branches=sorted({s["branch"] for s in ss if s["branch"] and
+                                   (not g("project") or g("project").lower() in s["project"].lower())}),
                   models=sorted({m for s in ss for m in s["models"]}))
     return dict(total=len(res), sessions=res[:500], facets=facets)
 
